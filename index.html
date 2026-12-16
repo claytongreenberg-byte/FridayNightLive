@@ -1466,7 +1466,7 @@ function fnlCoachEntries(mapped,sideLabel){
    var html;
    if(String(c.override||'').trim()) html=esc(String(c.override).trim());
    else if(String(c.name||'').trim()) html=label+': '+esc(String(c.name).trim());
-   else html=label+': <span class="int-blank">____________________</span> <span class="int-pron">(blank — tap EDIT INTROS to add the name)</span>';
+   else html=label+': <span class="int-blank">____________________</span> <span class="int-pron">(blank — tap EDIT COACHES to add the name)</span>';
    if(c.include===false)html+=' <span class="int-pron">(not included — skipped in the sequence)</span>';
    return{section:sideLabel+' Coaches — '+mapped.name,coach:true,excluded:c.include===false,html:html};
  });
@@ -1631,13 +1631,13 @@ window.__intShowIntros=function(){
    entries=fnlCoachEntries(awayT2,'Away');
    if(!sameTeam)entries=entries.concat(fnlCoachEntries(homeT2,'Home'));
    note='Football lineups are not usually read — INTROS here is coaches only, away coaches first, then home coaches, with the head coach last for each team. '+
-     'Tap EDIT INTROS to edit names, add or remove assistants, uncheck anyone you are not announcing, reorder with ↑ ↓, or set an override line to read exactly as written. '+
+     'Tap EDIT COACHES to edit names, add or remove assistants, uncheck anyone you are not announcing, reorder with ↑ ↓, or set an override line to read exactly as written. '+
      'Edits save automatically per team. Player lists above the coach sequence are reference only, not part of the sequence. '+
      'Starters source: players marked Starter in the Bench/Starter selector on ROSTERS are badged STARTER in those lists.';
    if(sameTeam)note+=' Away and home are set to the same team, so its coaches are shown once — set distinct away/home teams on ROSTERS.';
    if(entries.length&&entries.every(function(e){return e.excluded;}))
-     note+=' Every coach is currently unchecked in EDIT INTROS, so there is nothing in the Next sequence — the rows below stay visible so you can re-check them.';
-   controls='<button type="button" class="int-btn'+(introEditMode?' int-toggle-on':'')+'" id="intEditToggle">'+(introEditMode?'DONE EDITING ✓':'✏️ EDIT INTROS')+'</button> ';
+     note+=' Every coach is currently unchecked in EDIT COACHES, so there is nothing in the Next sequence — the rows below stay visible so you can re-check them.';
+   controls='<button type="button" class="int-btn'+(introEditMode?' int-toggle-on':'')+'" id="intEditToggle">'+(introEditMode?'DONE EDITING ✓':'✏️ EDIT COACHES')+'</button> ';
    function playerList(team,label){
      var body=team.players.length
        ? team.players.map(function(p){return '<div class="int-row">'+numNameHtml(p)+(p.pos?' — '+esc(fmtPos(p.pos)):'')+(p.starter?' <span class="int-starter">STARTER</span>':'')+'</div>';}).join('')
@@ -1670,7 +1670,7 @@ window.__intShowIntros=function(){
  });
  if(!entries.length)rows='<p>Nothing to announce yet.</p>';
  var next=entries.find(function(e){return e.seqIndex===introIdx;});
- var pinned=next&&next.coach?('▶ NEXT: '+next.html.replace(/<[^>]+>/g,'')):'';
+ var pinned=(APP!=='fnl')&&next&&next.coach?('▶ NEXT: '+next.html.replace(/<[^>]+>/g,'')):'';
  var done=introIdx>=total;
  showPane('<div class="int-box"><h3>🎙️ Intros</h3>'+controls+
  '<button class="int-btn" id="intIntroNext">'+(done?'Done ✓':'Next ▶')+'</button><button class="int-btn" id="intIntroReset">Start over</button>'+
