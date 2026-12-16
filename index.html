@@ -846,7 +846,7 @@ function toggleTheme() { S.md = S.md === 'dark' ? 'light' : 'dark'; if (S.md ===
 function toggleOutdoor() { S.outdoor = !S.outdoor; var size = S.outdoor ? '20px' : '14px'; document.body.style.fontSize = size; var btn = document.getElementById('outdoorBtn'); if (S.outdoor) { btn.textContent = '🌤 ON'; btn.style.background = '#22c55e'; btn.style.borderColor = '#22c55e'; } else { btn.textContent = '🌤'; btn.style.background = ''; btn.style.borderColor = ''; } toast(S.outdoor ? '🌤 Outdoor ON' : '🌤 Outdoor OFF'); saveState(); }
 
 // === NAVIGATION & RENDER ===
-function renderNav() { var views = [ { id: 'sport', label: '🏈 GAME' }, { id: 'roster', label: '📋 ROSTERS' }, { id: 'log', label: '📜 LOG' }, { id: 'script', label: '🎙️ SCRIPT' }, { id: 'admin', label: '⚙️ ADMIN' }, { id: 'clients', label: '👥 CLIENTS' } ]; var html = ''; views.forEach(function(v) { html += '<button class="nav-link ' + (S.v === v.id ? 'active' : '') + '" onclick="switchView(\'' + v.id + '\')">' + v.label + '</button>'; }); var nav = document.getElementById('mainNav'); if (nav) nav.innerHTML = html; }
+function renderNav() { var views = [ { id: 'sport', label: '🏈 GAME' }, { id: 'roster', label: '📋 ROSTERS' }, { id: 'log', label: '📜 LOG' }, { id: 'script', label: '🎙️ SCRIPT' }, { id: 'intros', label: '🎙️ INTROS' }, { id: 'reads', label: '📣 READS' }, { id: 'admin', label: '⚙️ ADMIN' }, { id: 'clients', label: '👥 CLIENTS' } ]; var html = ''; views.forEach(function(v) { html += '<button class="nav-link ' + (S.v === v.id ? 'active' : '') + '" ' + ((v.id==='intros'||v.id==='reads') ? 'data-int-view="'+v.id+'"' : 'onclick="switchView(\'' + v.id + '\')"') + '>' + v.label + '</button>'; }); var nav = document.getElementById('mainNav'); if (nav) nav.innerHTML = html; }
 function switchView(v) { S.v = v; renderNav(); renderView(); }
 function renderView() { if (S.v === 'roster') renderRoster(); else if (S.v === 'log') renderLog(); else if (S.v === 'script') renderScript(); else if (S.v === 'admin') renderAdmin(); else if (S.v === 'clients') renderClients(); else renderGame(); }
 function renderAll() { renderNav(); renderView(); updateScorebug(); updateGameClockDisplay(); updateGameStateBadge(); updateUndoButton(); updateScorebugVisibility(); }
@@ -993,7 +993,7 @@ function processRosterText(tx) {
 
             // Skip separators, headers, and section labels
             if (/^[\|\-\s\*⭐_=]+$/.test(line)) return;
-            if (/^(role|notes|pron|name|number|player|pos|position|school|jersey|#)\b/i.test(line)) return;
+            if (/^(role|notes|pron|name|number|player|pos|position|school|jersey|#(?!\d))\b/i.test(line)) return;
             if (/^(offense|defense|special teams|special|both|other|starters|bench|roster)\s*$/i.test(line)) return;
             if (/^(offensive|defensive)\s+(line|backs?|ends?|tackles?|guards?)\s*$/i.test(line)) return;
 
@@ -1001,6 +1001,13 @@ function processRosterText(tx) {
             var isStarter = /[⭐\*]/.test(line);
             line = line.replace(/[⭐\*]/g, ' ').trim();
             if (!line) return;
+
+            // Height + class for INTROS announce lines (e.g. 6-2 Sr)
+            var height = '', cls = '';
+            var hm = line.match(/\b([4-7])\s*[-']\s*(\d{1,2})\s*"?\b/);
+            if (hm) { height = hm[1] + '-' + hm[2]; line = line.replace(hm[0], ' ').replace(/\s+/g, ' ').trim(); }
+            var cm = line.match(/(?:^|[\t,|]\s*|\s)(Fr|So|Jr|Sr|Freshman|Sophomore|Junior|Senior)(?=\s*$|[\t,|]|\s*\()/i);
+            if (cm) { cls = cm[1]; line = line.replace(cm[0], ' ').replace(/\s+/g, ' ').trim(); }
 
             // A trailing parenthesised note is usually a pronunciation (GameDay Live style) — keep it.
             var parenPron = line.match(/\s*[\(\{\[]([^\)\}\]']*)[\)\}\]']\s*$/);
@@ -1124,6 +1131,10 @@ function processRosterText(tx) {
             if (nmParen && !pr) { var npv = (nmParen[1] || '').trim(); if (npv && !/^(fr|so|jr|sr|freshman|sophomore|junior|senior)$/i.test(npv) && !/^\d+$/.test(npv)) { pr = npv; name = name.replace(nmParen[0], ' ').replace(/\s+/g, ' ').trim(); } }
 
             if (!name) return;
+            // Position taken from the last word should not stay in the name ("John Doe QB" -> "John Doe")
+            if (pos && name.toUpperCase().endsWith(' ' + String(pos).toUpperCase())) {
+                name = name.slice(0, name.length - String(pos).length - 1).trim();
+            }
 
             var canonPos = normalizePosition(pos) || '';
             var firstPos = canonPos.split('/')[0] || canonPos;
@@ -1136,6 +1147,8 @@ function processRosterText(tx) {
                 sc: sc,
                 po: firstPos,
                 posFull: canonPos,
+                height: height,
+                cls: cls,
                 st: isStarter,
                 nt: notes,
                 pinned: false,
@@ -1156,6 +1169,10 @@ function parseRosterText(teamId) {
     if (!tx) return toast('⚠️ Empty input');
     var out = processRosterText(tx);
     if (out.length) {
+        if (team.players.length && window.__intDiffText) {
+            var normF = function(p) { return { num: p.n, name: p.na, pos: p.po, height: p.height || '', cls: p.cls || '', pron: p.pr || '' }; };
+            if (!confirm('🔍 Update check vs current roster:\n' + window.__intDiffText(team.players.map(normF), out.map(normF)) + '\n\nReplace the current roster with the pasted version?')) { toast('Kept current roster'); return; }
+        }
         pushRosterUndo(teamId, 'delete', { players: team.players.slice() });
         team.players = out;
         saveState();
@@ -1200,7 +1217,7 @@ function printRoster(teamId) { var team = S.teams.find(function(t) { return t.id
 function exportTeamCSV(teamId) { var team = S.teams.find(function(t) { return t.id === teamId; }); if (!team) return; var csv = 'Number,Name,Pronunciation,School,Position,Starter,Notes\n'; team.players.forEach(function(p) { csv += '"' + p.n + '","' + p.na + '","' + (p.pr || '').replace(/"/g, '""') + '","' + (p.sc || '').replace(/"/g, '""') + '","' + (p.posFull || p.po) + '","' + (p.st ? 'Yes' : 'No') + '","' + (p.nt || '').replace(/"/g, '""') + '"\n'; }); var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = team.name + '.csv'; a.click(); }
 function renderRoster() { var sortedTeams = S.teams.slice().sort(function(a, b) { return a.name.localeCompare(b.name); }); var selectedTeam = S.teams.find(function(t) { return t.id === S.cid; }) || S.teams[0]; if (!selectedTeam) { S.teams.push({ id: 't' + Date.now(), name: 'New Team', abbr: '', color: '#1e3a5f', textColor: '#ffffff', logo: '', mascot: '', coach: '', players: [] }); normalizeState(); saveState(); return renderRoster(); } S.cid = selectedTeam.id; var html = '<div class="roster-layout">'; html += '<div class="team-sidebar">'; html += '<div class="panel-header" style="flex-direction:column;align-items:stretch;gap:4px;">'; html += '<h4 style="margin-bottom:4px;font-size:0.8rem;">TEAMS</h4>'; html += '<div style="display:flex;gap:4px;flex-wrap:wrap;">'; html += '<button class="hdr-btn" onclick="fnlCloudLoadRostersOnly()" data-tooltip="Load rosters from cloud (merges)">📥 LOAD ROSTERS</button>'; html += '<button class="hdr-btn" onclick="rosterUndo()" data-tooltip="Undo roster change (Ctrl+Z)">↩ Undo (' + (S.rosterUndo ? S.rosterUndo.length : 0) + ')</button>'; html += '<button class="hdr-btn" onclick="rosterRedo()" data-tooltip="Redo roster change">↪ Redo (' + (S.rosterRedo ? S.rosterRedo.length : 0) + ')</button>'; html += '</div></div>'; sortedTeams.forEach(function(t) { var badge = (t.id === S.awayId ? ' ✈️' : '') + (t.id === S.homeId ? ' 🏠' : ''); html += '<div class="team-item ' + (t.id === S.cid ? 'active' : '') + '" onclick="selectTeam(\'' + t.id + '\')" data-tooltip="' + t.players.length + ' players">' + t.name + ' (' + t.players.length + ')' + badge + '</div>'; }); html += '<button class="hdr-btn" style="margin-top:8px;width:100%;" onclick="newTeam()" data-tooltip="Create team">➕ New Team</button>'; html += '</div>'; html += '<div class="roster-workspace">'; html += '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">'; html += '<input id="etn" value="' + selectedTeam.name + '" placeholder="Team Name" style="flex:1;padding:5px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:0.7rem;">'; html += '<input id="eta" value="' + (selectedTeam.abbr || '') + '" placeholder="ABBR" maxlength="4" style="width:55px;padding:5px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);text-transform:uppercase;font-size:0.7rem;">'; html += '<input type="color" id="etc" value="' + selectedTeam.color + '" style="width:35px;height:28px;" onchange="syncTeamColors(this.value)">'; html += '<button class="hdr-btn" onclick="syncTeamColors(document.getElementById(\'etc\').value)" data-tooltip="Sync color to text color (scorebug)">🔄 Sync</button>'; html += '<input id="etm" value="' + (selectedTeam.mascot || '') + '" placeholder="Mascot" style="width:80px;padding:5px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:0.7rem;">'; html += '<input id="etco" value="' + (selectedTeam.coach || '') + '" placeholder="Coach" style="width:80px;padding:5px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:0.7rem;">'; html += '<img id="etl" src="' + selectedTeam.logo + '" style="width:28px;height:28px;border-radius:50%;object-fit:cover;' + (selectedTeam.logo ? '' : 'display:none') + '">'; html += '<input type="file" id="etlf" accept="image/*" style="display:none;" onchange="previewTeamLogo(this)">'; html += '<button class="hdr-btn" onclick="document.getElementById(\'etlf\').click()" data-tooltip="Upload logo">📷</button>'; html += '<button class="hdr-btn" onclick="saveTeam()" data-tooltip="Save team">💾 Save</button>'; html += '<button class="hdr-btn" onclick="printRoster(\'' + selectedTeam.id + '\')" data-tooltip="Print roster">🖨️</button>'; html += '<button class="hdr-btn" onclick="exportTeamCSV(\'' + selectedTeam.id + '\')" data-tooltip="Export CSV">📊</button>'; html += '<button class="hdr-btn" style="background:#dc2626;" onclick="deleteTeamById(\'' + selectedTeam.id + '\')" data-tooltip="Delete team">🗑️</button>'; html += '</div>'; html += '<div style="display:flex;gap:4px;margin-bottom:8px;">'; html += '<button class="hdr-btn ' + (selectedTeam.id === S.awayId ? 'active' : '') + '" onclick="setSideTeam(\'away\',\'' + selectedTeam.id + '\')" data-tooltip="Set as away">✈️ Away</button>'; html += '<button class="hdr-btn ' + (selectedTeam.id === S.homeId ? 'active' : '') + '" onclick="setSideTeam(\'home\',\'' + selectedTeam.id + '\')" data-tooltip="Set as home">🏠 Home</button>'; html += '<button class="hdr-btn" onclick="sortRosterByNumber(\'' + selectedTeam.id + '\')" data-tooltip="Sort roster by jersey number">📊 Sort by #</button>'; html += '</div>'; html += '<div class="cat-legend">'; html += '<span class="legend-item"><span class="cat-dot offense"></span> Offense</span>'; html += '<span class="legend-item"><span class="cat-dot defense"></span> Defense</span>'; html += '<span class="legend-item"><span class="cat-dot special"></span> Special Teams</span>'; html += '<span class="legend-item"><span class="cat-dot both"></span> Both</span>'; html += '<span class="legend-item"><span class="cat-dot other"></span> Other</span>'; html += '</div>'; html += '<div style="display:grid;grid-template-columns:30px 1fr 70px 80px 70px 90px 90px 100px 26px;gap:4px;font-size:0.5rem;font-weight:700;margin-bottom:4px;opacity:0.6;border-bottom:1px solid var(--border);padding-bottom:4px;">'; html += '<span>#</span><span>Name</span><span>Category</span><span>Position</span><span>Role</span><span>Pron</span><span>School</span><span>Notes</span><span></span>'; html += '</div>'; selectedTeam.players.forEach(function(p, pidx) { var cats = p.categories || ['all']; var catClass = getCategoryClass(cats); var catTooltip = getCategoryTooltip(cats); html += '<div style="display:grid;grid-template-columns:30px 1fr 70px 80px 70px 90px 90px 100px 26px;gap:4px;margin-bottom:3px;align-items:center;padding:2px 0;border-bottom:1px solid rgba(0,0,0,0.05);" data-row="' + pidx + '">'; html += '<input value="' + (p.n || '') + '" data-field="n" data-idx="' + pidx + '" style="padding:3px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.6rem;width:100%;">'; html += '<input value="' + (p.na || '') + '" data-field="na" data-idx="' + pidx + '" style="padding:3px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.6rem;width:100%;">'; html += '<span class="cat-badge ' + catClass + '" title="' + catTooltip + '" style="text-align:center;font-size:0.5rem;padding:2px 4px;white-space:nowrap;">' + catClass.toUpperCase() + '</span>'; html += '<select data-field="po" data-idx="' + pidx + '" style="padding:2px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.55rem;width:100%;">'; html += '<option value=""' + (p.po ? '' : ' selected') + '></option>'; getAllPositions().forEach(function(o) { html += '<option ' + (p.po === o ? 'selected' : '') + '>' + o + '</option>'; }); html += '</select>'; html += '<select data-field="st" data-idx="' + pidx + '" style="padding:2px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.55rem;width:100%;"><option value="false" ' + (!p.st ? 'selected' : '') + '>Bench</option><option value="true" ' + (p.st ? 'selected' : '') + '>Starter</option></select>'; html += '<input value="' + (p.pr || '') + '" data-field="pr" data-idx="' + pidx + '" placeholder="Pron" style="padding:2px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.55rem;width:100%;">';
             html += '<input value="' + (p.sc || '') + '" data-field="sc" data-idx="' + pidx + '" placeholder="School" style="padding:2px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.55rem;width:100%;">';
-            html += '<input value="' + (p.nt || '') + '" data-field="nt" data-idx="' + pidx + '" placeholder="Notes" style="padding:2px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.55rem;width:100%;">'; html += '<button class="delete-btn" data-idx="' + pidx + '" data-team="' + selectedTeam.id + '" style="background:0 0;border:1px solid var(--border);border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#dc2626;">✕</button>'; html += '</div>'; }); html += '<button class="hdr-btn" onclick="addPlayerToTeam(\'' + selectedTeam.id + '\')" data-tooltip="Add player">➕ Add Player</button>'; html += '<div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap;">'; html += '<textarea id="parseArea" placeholder="Paste roster — # Name Pron Pos School" style="flex:2;min-width:150px;height:40px;padding:4px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:0.6rem;"></textarea>'; html += '<button class="hdr-btn" onclick="parseRosterText(\'' + selectedTeam.id + '\')" data-tooltip="Parse roster text (replaces)">📝 Parse</button>'; html += '<button class="hdr-btn" onclick="addParsedRosterText(\'' + selectedTeam.id + '\')" data-tooltip="Add parsed text to existing roster (no replace)">➕ Add Parsed</button>'; html += '<input type="file" accept=".txt,.csv" onchange="uploadRosterFile(\'' + selectedTeam.id + '\',this)" data-tooltip="Upload file" style="font-size:0.6rem;">'; html += '</div>'; html += '</div></div>'; document.getElementById('main').innerHTML = html; var container = document.getElementById('main'); if (container) { container.querySelectorAll('.roster-workspace input[data-field], .roster-workspace select[data-field]').forEach(function(el) { el.addEventListener('change', function() { var idx = parseInt(this.dataset.idx); var field = this.dataset.field; var val = this.value; updatePlayerField(selectedTeam.id, idx, field, val); if (field === 'po') { updatePlayerField(selectedTeam.id, idx, 'posFull', val); updatePlayerCategories(selectedTeam.id, idx, val); } if (field === 'st') { updatePlayerField(selectedTeam.id, idx, 'st', val === 'true'); } }); }); container.querySelectorAll('.delete-btn').forEach(function(btn) { btn.addEventListener('click', function() { var idx = parseInt(this.dataset.idx); var teamId = this.dataset.team; deleteRosterPlayer(teamId, idx); }); }); } }
+            html += '<input value="' + (p.nt || '') + '" data-field="nt" data-idx="' + pidx + '" placeholder="Notes" style="padding:2px;border-radius:3px;border:1px solid var(--border);background:transparent;color:#0a0a0a;font-weight:700;font-size:0.55rem;width:100%;">'; html += '<button class="delete-btn" data-idx="' + pidx + '" data-team="' + selectedTeam.id + '" style="background:0 0;border:1px solid var(--border);border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#dc2626;">✕</button>'; html += '</div>'; }); html += '<button class="hdr-btn" onclick="addPlayerToTeam(\'' + selectedTeam.id + '\')" data-tooltip="Add player">➕ Add Player</button>'; html += '<div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap;">'; html += '<textarea id="parseArea" placeholder="Paste roster — # Name Pos Height Class (Pron), e.g. #7 John Doe QB 6-2 Sr (DOH)" style="flex:2;min-width:150px;height:40px;padding:4px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:0.6rem;"></textarea>'; html += '<button class="hdr-btn" onclick="parseRosterText(\'' + selectedTeam.id + '\')" data-tooltip="Parse roster text (replaces)">📝 Parse</button>'; html += '<button class="hdr-btn" onclick="addParsedRosterText(\'' + selectedTeam.id + '\')" data-tooltip="Add parsed text to existing roster (no replace)">➕ Add Parsed</button>'; html += '<input type="file" accept=".txt,.csv" onchange="uploadRosterFile(\'' + selectedTeam.id + '\',this)" data-tooltip="Upload file" style="font-size:0.6rem;">'; html += '</div>'; html += '</div></div>'; document.getElementById('main').innerHTML = html; var container = document.getElementById('main'); if (container) { container.querySelectorAll('.roster-workspace input[data-field], .roster-workspace select[data-field]').forEach(function(el) { el.addEventListener('change', function() { var idx = parseInt(this.dataset.idx); var field = this.dataset.field; var val = this.value; updatePlayerField(selectedTeam.id, idx, field, val); if (field === 'po') { updatePlayerField(selectedTeam.id, idx, 'posFull', val); updatePlayerCategories(selectedTeam.id, idx, val); } if (field === 'st') { updatePlayerField(selectedTeam.id, idx, 'st', val === 'true'); } }); }); container.querySelectorAll('.delete-btn').forEach(function(btn) { btn.addEventListener('click', function() { var idx = parseInt(this.dataset.idx); var teamId = this.dataset.team; deleteRosterPlayer(teamId, idx); }); }); } }
 
 // === WALL CLOCK, WEATHER, SHORTCUTS, CLOCK TICKER, INIT ===
 function updateWallClock() { var n = new Date(); var h = n.getHours(); var m = String(n.getMinutes()).padStart(2, '0'); var s = String(n.getSeconds()).padStart(2, '0'); var x = ''; if (S.cf === '12h') { var a = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; x = h + ':' + m + (S.cs ? ':' + s : '') + ' ' + a; } else { h = String(h).padStart(2, '0'); x = h + ':' + m + (S.cs ? ':' + s : ''); } var el = document.getElementById('wallClock'); if (el) el.textContent = x; }
@@ -1232,6 +1249,298 @@ var slot = document.getElementById('scorebugSlot'); if (slot) { if (S.scorebugVi
 console.log('🏈 Friday Night Live PA Console loaded successfully!');
 console.log('📋 Version: v36 – All fixes applied');
 console.log('🔧 Ready for game time!');
+</script>
+<script>window.__INT_APP__="fnl";</script>
+<style>
+.int-box{border:2px solid #facc15;border-radius:10px;padding:12px;margin:12px 0;background:rgba(250,204,21,.08)}
+.int-box h3{margin:0 0 8px;font-size:18px}.int-box textarea{width:100%;min-height:110px;font-size:16px;box-sizing:border-box}
+.int-btn{font-size:16px;font-weight:800;padding:10px 16px;border-radius:8px;margin:4px;cursor:pointer}
+.int-row{font-size:27px;line-height:1.35;padding:14px;border-bottom:1px solid #999}
+.int-pron{font-size:15px;color:#555;font-weight:400}
+.int-next .int-pron{color:#333}
+.int-removed{background:#fecaca}
+.int-toggle-on{background:#111;color:#facc15}
+.int-coachrow{background:rgba(0,0,0,.06)}.int-next{background:#facc15;color:#000;font-weight:900}
+.int-coach{position:sticky;bottom:0;background:#111;color:#fff;font-size:24px;font-weight:900;padding:14px}
+.int-new{background:#bbf7d0}.int-changed{background:#fef08a}.int-read{font-size:20px;padding:12px;border:1px solid #999;border-radius:8px;margin:6px 0;cursor:pointer}
+.int-read.open{font-size:30px;line-height:1.4;background:#fff;color:#000}
+</style>
+<script>
+(function(){
+var APP=window.__INT_APP__;
+function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function teams(){
+ try{
+  if(APP==='gdl') return s().teams.map(function(t){return{id:t.id,name:t.name,coach:t.coach||'',players:(t.players||[]).map(function(p){return{num:p.num,name:p.name,pos:p.pos,height:p.height||'',cls:p.yr||'',pron:p.pron||'',starter:!!p.isStarter}})}});
+  if(APP==='lcl'){var lt={}; try{lt=JSON.parse(localStorage.getItem('vdw_teams')||'{}')}catch(e){} return Object.keys(lt).map(function(id){var t=lt[id];return{id:id,name:t.name,coach:t.coach||'',players:(t.players||[]).map(function(p){return{num:p.number,name:p.name,pos:p.position,height:p.height||'',cls:p.cls||'',pron:p.pronunciation||'',starter:false}})}});}
+  if(APP==='fnl') return S.teams.map(function(t){return{id:t.id,name:t.name,coach:t.coach||'',players:(t.players||[]).map(function(p){return{num:p.n,name:p.na,pos:p.po,height:p.height||'',cls:p.cls||'',pron:p.pr||'',starter:!!p.st}})}});
+ }catch(e){console.warn(e)} return [];
+}
+function applyImport(teamId,players){
+ try{
+  if(APP==='gdl'){var t=getTeamById(teamId); t.players=players.map(function(p){return{id:'p'+Math.random().toString(36).slice(2,9),num:p.num,name:p.name,pos:p.pos,yr:p.cls,height:p.height,pron:p.pron,notes:'',isStarter:false}}); saveTeam(t); renderRoster();}
+  if(APP==='lcl'){var lt2={}; try{lt2=JSON.parse(localStorage.getItem('vdw_teams')||'{}')}catch(e){} if(!lt2[teamId]){teamId='team'+Date.now();lt2[teamId]={name:'Imported Team',players:[],color:'#1d4ed8'};} lt2[teamId].players=players.map(function(p){return{number:p.num,name:p.name,position:p.pos,height:p.height,cls:p.cls,pronunciation:p.pron,college:'',photo:''}}); localStorage.setItem('vdw_teams',JSON.stringify(lt2)); alert('Imported into '+lt2[teamId].name+'. Reloading so LineupCard loads the roster.'); location.reload();}
+  if(APP==='fnl'){var t3=S.teams.find(function(x){return x.id===teamId}); t3.players=players.map(function(p){return{n:p.num,na:p.name,po:p.pos,height:p.height,cls:p.cls,pr:p.pron,st:false,categories:['all']}}); saveState(); renderRoster();}
+ }catch(e){alert('Import error: '+e.message)}
+}
+function savedKey(){return 'vdw_int_saved_'+APP}
+function getSaved(){try{return JSON.parse(localStorage.getItem(savedKey())||'{}')}catch(e){return{}}}
+
+// ---- announce-format helpers (Clayton Dec 16) ----
+function fmtHeight(h){ if(!h) return ''; var m=String(h).match(/(\d)\s*[-']\s*(\d{1,2})/); return m? m[1]+"'"+m[2]+'"' : String(h); }
+function fmtClass(c){ if(!c) return ''; var k=String(c).trim().toLowerCase().replace(/\./g,'');
+ var map={fr:'Freshman',fresh:'Freshman',freshman:'Freshman',so:'Sophomore',soph:'Sophomore',sophomore:'Sophomore',jr:'Junior',junior:'Junior',sr:'Senior',senior:'Senior','9':'Freshman','10':'Sophomore','11':'Junior','12':'Senior','9th':'Freshman','10th':'Sophomore','11th':'Junior','12th':'Senior'};
+ return map[k]||String(c).trim(); }
+function fmtPos(p){ if(!p) return ''; var k=String(p).trim().toUpperCase();
+ var bb={G:'Guard',F:'Forward',C:'Center',PG:'Point Guard',SG:'Shooting Guard',SF:'Small Forward',PF:'Power Forward'};
+ var fb={QB:'Quarterback',RB:'Running Back',WR:'Wide Receiver',TE:'Tight End',LB:'Linebacker',DB:'Defensive Back',CB:'Cornerback',S:'Safety',OL:'Offensive Lineman',DL:'Defensive Lineman',DE:'Defensive End',DT:'Defensive Tackle',K:'Kicker',P:'Punter'};
+ var bs={P:'pitcher',C:'catcher','1B':'first baseman','2B':'second baseman','3B':'third baseman',SS:'shortstop',LF:'left fielder',CF:'center fielder',RF:'right fielder',DH:'designated hitter',DP:'designated player',FLEX:'flex player'};
+ if(APP==='gdl') return bb[k]||String(p).trim();
+ if(APP==='fnl') return fb[k]||String(p).trim();
+ return bs[k]||String(p).trim().toLowerCase(); }
+function ordinal(n){ var w=['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth','eleventh','twelfth','thirteenth','fourteenth','fifteenth','sixteenth','seventeenth','eighteenth','nineteenth','twentieth']; return w[n-1]||(n+'th'); }
+function spokenLine(p,i,mode){
+ var numName=(p.num?('#'+p.num+', '):'')+p.name;
+ if(mode==='visitor') return numName;
+ var desc=[fmtHeight(p.height),fmtClass(p.cls)].filter(Boolean).join(' ');
+ if(APP==='lcl'){
+   var parts=['Batting '+ordinal(i+1)];
+   if(p.pos) parts.push('the '+fmtPos(p.pos));
+   if(desc) parts.push('a '+desc);
+   parts.push(numName); return parts.join(', ');
+ }
+ var parts2=[];
+ if(p.pos) parts2.push('At '+fmtPos(p.pos));
+ if(desc) parts2.push((parts2.length?'a ':'A ')+desc);
+ parts2.push(numName); return parts2.join(', ');
+}
+function coachMetaKey(){return 'vdw_int_coachmeta_'+APP}
+function getCoachMeta(teamId){ try{var all=JSON.parse(localStorage.getItem(coachMetaKey())||'{}'); return all[teamId]||{assistants:[],mode:'home'};}catch(e){return{assistants:[],mode:'home'}} }
+function saveCoachMeta(teamId,meta){ try{var all=JSON.parse(localStorage.getItem(coachMetaKey())||'{}'); all[teamId]=meta; localStorage.setItem(coachMetaKey(),JSON.stringify(all));}catch(e){} }
+
+window.__intDiffText=function(current,incoming){
+ var d=diffRoster(current,incoming);
+ function line(p){return '#'+(p.num||'')+' '+p.name;}
+ var out=d.news.length+' new, '+d.changed.length+' changed, '+d.removed.length+' removed, '+d.same+' unchanged.';
+ if(d.news.length) out+='\nNEW: '+d.news.map(line).join(', ');
+ if(d.changed.length) out+='\nCHANGED: '+d.changed.map(function(c){return line(c.p)+' ('+c.diffs.join('; ')+')';}).join(', ');
+ if(d.removed.length) out+='\nREMOVED (not in pasted roster): '+d.removed.map(line).join(', ');
+ if(!d.news.length&&!d.changed.length&&!d.removed.length) out+='\nNo differences from current roster.';
+ return out;
+};
+
+function normName(s){return String(s||'').trim().toLowerCase().replace(/\s+/g,' ')}
+function diffRoster(current,incoming){
+ var curMap={},incMap={};
+ current.forEach(function(p){curMap[normName(p.name)]=p});
+ incoming.forEach(function(p){incMap[normName(p.name)]=p});
+ var news=[],changed=[],removed=[],same=0;
+ incoming.forEach(function(p){ var o=curMap[normName(p.name)];
+   if(!o){news.push(p);return;}
+   var diffs=[];
+   [['num','number'],['pos','position'],['height','height'],['cls','class'],['pron','pronunciation']].forEach(function(f){
+     var a=String(o[f[0]]||'').trim(), b=String(p[f[0]]||'').trim();
+     if(a.toLowerCase()!==b.toLowerCase()) diffs.push(f[1]+': '+(a||'(blank)')+' → '+(b||'(blank)'));
+   });
+   if(diffs.length) changed.push({p:p,diffs:diffs}); else same++;
+ });
+ current.forEach(function(p){ if(!incMap[normName(p.name)]) removed.push(p); });
+ return {news:news,changed:changed,removed:removed,same:same};
+}
+
+function mainEl(){
+ return document.getElementById('main')||document.querySelector('#main-container main')||document.querySelector('main');
+}
+function showPane(html){
+ if(APP==='lcl'){document.querySelectorAll('.view-pane').forEach(function(p){p.classList.remove('active')});
+   var pane=document.getElementById('intPane'); if(!pane){pane=document.createElement('div');pane.id='intPane';pane.className='view-pane';document.querySelector('#main-container main').appendChild(pane);}
+   pane.innerHTML=html; pane.classList.add('active');
+ } else { mainEl().innerHTML=html; }
+ document.querySelectorAll('nav .nav-link').forEach(function(b){b.classList.remove('active')});
+}
+
+function nameWithPron(p){
+ var name=String(p.name||'').trim();
+ var parts=String(p.pron||'').split(/[\s\/|,;]+/).filter(Boolean);
+ if(!parts.length) return esc(name);
+ var words=name.split(/\s+/);
+ function small(x){return ' <span class="int-pron">('+esc(x)+')</span>';}
+ if(parts.length>=2&&words.length>=2){
+   return esc(words[0])+small(parts[0])+' '+esc(words.slice(1).join(' '))+small(parts.slice(1).join(' '));
+ }
+ return esc(name)+small(parts.join(' '));
+}
+function numNameHtml(p){return (p.num?('#'+esc(p.num)+', '):'')+nameWithPron(p);}
+function capFirst(s){s=String(s||'');return s?s.charAt(0).toUpperCase()+s.slice(1):s;}
+function coachEntries(t,sideLabel){
+ var meta=getCoachMeta(t.id);
+ var head=(meta.headCoach||t.coach||'').trim();
+ var out=[];
+ if(head) out.push({section:sideLabel+' Coaches',coach:true,html:'Head Coach: '+esc(head)});
+ (meta.assistants||[]).forEach(function(a){ if(String(a).trim()) out.push({section:sideLabel+' Coaches',coach:true,html:'Assistant Coach: '+esc(a)}); });
+ return out;
+}
+function coachEditorHtml(t,label){
+ var meta=getCoachMeta(t.id);
+ return '<details style="margin-top:8px"><summary style="font-weight:800;cursor:pointer">'+esc(label)+' coaches — head + assistants (optional)</summary>'+
+ '<label>Head coach: <input class="intHeadCoach" data-team="'+esc(t.id)+'" value="'+esc(meta.headCoach||t.coach||'')+'" style="font-size:16px" placeholder="Leave blank if unknown"></label>'+
+ '<textarea class="intAssistants" data-team="'+esc(t.id)+'" style="width:100%;min-height:60px;font-size:16px;box-sizing:border-box" placeholder="Assistant coach name, one per line — leave blank if none">'+esc((meta.assistants||[]).join('\n'))+'</textarea></details>';
+}
+function wireCoachEditors(rerender){
+ var btn=document.getElementById('intSaveCoaches'); if(!btn)return;
+ btn.onclick=function(){
+   document.querySelectorAll('.intAssistants').forEach(function(ta){
+     var meta=getCoachMeta(ta.dataset.team);
+     meta.assistants=ta.value.split(/\r?\n/).map(function(x){return x.trim()}).filter(Boolean);
+     saveCoachMeta(ta.dataset.team,meta);
+   });
+   document.querySelectorAll('.intHeadCoach').forEach(function(inp){
+     var meta=getCoachMeta(inp.dataset.team); meta.headCoach=inp.value.trim(); saveCoachMeta(inp.dataset.team,meta);
+   });
+   rerender();
+ };
+}
+var introAway=null,introHome=null;
+
+var introIdx=0,introTeam=null;
+window.__intShowIntros=function(){
+ var ts=teams();
+ if(!ts.length){showPane('<p>No teams yet. Add a team on ROSTERS first.</p>');return;}
+ var entries=[],controls='',editors='',note='';
+ if(APP==='gdl'){
+   if(!introTeam)introTeam=ts[0].id;
+   var t=ts.find(function(x){return String(x.id)===String(introTeam)})||ts[0]; introTeam=t.id;
+   var meta=getCoachMeta(t.id); var mode=meta.mode==='visitor'?'visitor':'home';
+   var starters=t.players.filter(function(p){return p.starter}); var list=starters.length?starters:t.players;
+   list.forEach(function(p){
+     var html;
+     if(mode==='visitor'){ html=numNameHtml(p); }
+     else{
+       var desc=[fmtHeight(p.height),fmtClass(p.cls)].filter(Boolean).join(' ');
+       var parts=[];
+       if(p.pos)parts.push('At '+esc(fmtPos(p.pos)));
+       if(desc)parts.push((parts.length?'a ':'A ')+esc(desc));
+       parts.push(numNameHtml(p)); html=parts.join(', ');
+     }
+     entries.push({section:(mode==='home'?'Home':'Away')+' Starters — '+t.name,html:html});
+   });
+   entries=entries.concat(coachEntries(t,mode==='home'?'Home':'Away'));
+   var opts=ts.map(function(x){return '<option value="'+esc(x.id)+'"'+(String(x.id)===String(t.id)?' selected':'')+'>'+esc(x.name)+'</option>'}).join('');
+   controls='<label>Team: <select id="intIntroTeam" style="font-size:18px">'+opts+'</select></label> '+
+     '<span style="font-weight:900">Announce as:</span> '+
+     '<button class="int-btn int-toggle'+(mode==='home'?' int-toggle-on':'')+'" id="intModeHome">HOME</button>'+
+     '<button class="int-btn int-toggle'+(mode==='visitor'?' int-toggle-on':'')+'" id="intModeVisitor">AWAY</button> ';
+   note=(mode==='home'?'Home: At [position], a [height] [class], #[number], [name].':'Away: #[number], [name] only.')+
+     ' Pronunciations sit small after the first name and after the last name — do not read them.';
+   editors=coachEditorHtml(t,t.name);
+ } else if(APP==='lcl'){
+   var gameIds={away:'',home:''};
+   try{ if(STATE&&STATE.game){gameIds.away=STATE.game.visitor.teamId||'';gameIds.home=STATE.game.home.teamId||'';} }catch(e){}
+   if(!introAway)introAway=gameIds.away||ts[0].id;
+   if(!introHome)introHome=gameIds.home||(ts[1]?ts[1].id:ts[0].id);
+   var awayT=ts.find(function(x){return String(x.id)===String(introAway)})||ts[0];
+   var homeT=ts.find(function(x){return String(x.id)===String(introHome)})||ts[0];
+   introAway=awayT.id; introHome=homeT.id;
+   function sideEntries(team,sideLabel,gameSide){
+     var lineup=[];
+     try{ if(window.STATE&&STATE.game&&String(STATE.game[gameSide].teamId)===String(team.id)) lineup=STATE.game[gameSide].lineup||[]; }catch(e){}
+     var byName={}; team.players.forEach(function(p){byName[normName(p.name)]=p;});
+     var starterNames={},starters=[];
+     lineup.forEach(function(slot){
+       if(!slot||!slot.name||!String(slot.name).trim())return;
+       if(slot.pos==='DH For')return;
+       var rp=byName[normName(slot.name)]||{};
+       var p={num:slot.num||rp.num||'',name:slot.name,pos:(slot.pos&&slot.pos!=='DH For')?slot.pos:(rp.pos||''),height:rp.height||'',cls:rp.cls||'',pron:rp.pron||''};
+       starters.push(p); starterNames[normName(slot.name)]=true;
+     });
+     if(!starters.length){ starters=team.players.slice(0,9); starters.forEach(function(p){starterNames[normName(p.name)]=true;}); }
+     var reserves=team.players.filter(function(p){return !starterNames[normName(p.name)];});
+     var out=[];
+     reserves.forEach(function(p){out.push({section:sideLabel+' Reserves — '+team.name,html:numNameHtml(p)});});
+     starters.forEach(function(p){
+       var pos=p.pos?capFirst(fmtPos(p.pos)):'';
+       out.push({section:sideLabel+' Starters — '+team.name,html:(pos?esc(pos)+', ':'')+numNameHtml(p)});
+     });
+     return out.concat(coachEntries(team,sideLabel));
+   }
+   entries=sideEntries(awayT,'Away','visitor').concat(sideEntries(homeT,'Home','home'));
+   function teamOpts(sel){return ts.map(function(x){return '<option value="'+esc(x.id)+'"'+(String(x.id)===String(sel)?' selected':'')+'>'+esc(x.name)+'</option>'}).join('');}
+   controls='<label>Away: <select id="intAwayTeam" style="font-size:18px">'+teamOpts(awayT.id)+'</select></label> '+
+     '<label>Home: <select id="intHomeTeam" style="font-size:18px">'+teamOpts(homeT.id)+'</select></label> ';
+   note='Order: 1 Away reserves (#+name), 2 Away starters (position, #+name — pitcher and catcher included), 3 Home reserves, 4 Home starters. Coaches follow each team. Starters come from the GAMEDAY lineup; set it there for exact batting order.';
+   editors=coachEditorHtml(awayT,'Away — '+awayT.name)+coachEditorHtml(homeT,'Home — '+homeT.name);
+ } else { /* fnl minimal */
+   var awayId='',homeId='';
+   try{ if(S){awayId=S.awayId||'';homeId=S.homeId||'';} }catch(e){}
+   var awayT2=ts.find(function(x){return String(x.id)===String(awayId)})||ts[0];
+   var homeT2=ts.find(function(x){return String(x.id)===String(homeId)})||ts[1]||ts[0];
+   entries=coachEntries(awayT2,'Away').concat(coachEntries(homeT2,'Home'));
+   note='Football lineups are not usually read — INTROS here is coaches only (away, then home). Player lists are available below if you need them, not forced into the sequence.';
+   function playerList(team,label){
+     if(!team.players.length)return '';
+     return '<details style="margin-top:8px"><summary style="font-weight:800;cursor:pointer">'+esc(label)+' players — '+esc(team.name)+' (optional)</summary>'+
+       team.players.map(function(p){return '<div class="int-row">'+numNameHtml(p)+(p.pos?' — '+esc(fmtPos(p.pos)):'')+'</div>';}).join('')+'</details>';
+   }
+   editors=coachEditorHtml(awayT2,'Away — '+awayT2.name)+coachEditorHtml(homeT2,'Home — '+homeT2.name)+
+     playerList(awayT2,'Away')+playerList(homeT2,'Home');
+   if(!entries.length) note+=' No coaches entered yet — add head/assistant coaches below if you have them.';
+ }
+ var total=entries.length;
+ if(introIdx>total)introIdx=total;
+ var lastSection='',rows='';
+ entries.forEach(function(e,i){
+   if(e.section!==lastSection){rows+='<h3 style="margin:14px 0 4px">'+esc(e.section)+'</h3>';lastSection=e.section;}
+   rows+='<div class="int-row '+(i===introIdx?'int-next':'')+'">'+(i===introIdx?'▶ NEXT: ':'')+e.html+'</div>';
+ });
+ if(!entries.length)rows='<p>Nothing to announce yet.</p>';
+ var next=entries[introIdx];
+ var pinned=next&&next.coach?('▶ NEXT: '+next.html.replace(/<[^>]+>/g,'')):'';
+ var done=introIdx>=total;
+ showPane('<div class="int-box"><h3>🎙️ Intros</h3>'+controls+
+ '<button class="int-btn" id="intIntroNext">'+(done?'Done ✓':'Next ▶')+'</button><button class="int-btn" id="intIntroReset">Start over</button>'+
+ '<p style="margin:6px 0">'+esc(note)+'</p>'+rows+editors+
+ '<button class="int-btn" id="intSaveCoaches">Save coaches</button>'+
+ (pinned?'<div class="int-coach int-next">'+esc(pinned)+'</div>':'')+'</div>');
+ var teamSel=document.getElementById('intIntroTeam');
+ if(teamSel)teamSel.onchange=function(){introTeam=this.value;introIdx=0;window.__intShowIntros();};
+ var awaySel=document.getElementById('intAwayTeam');
+ if(awaySel)awaySel.onchange=function(){introAway=this.value;introIdx=0;window.__intShowIntros();};
+ var homeSel=document.getElementById('intHomeTeam');
+ if(homeSel)homeSel.onchange=function(){introHome=this.value;introIdx=0;window.__intShowIntros();};
+ var mh=document.getElementById('intModeHome'),mv=document.getElementById('intModeVisitor');
+ if(mh)mh.onclick=function(){var m=getCoachMeta(introTeam);m.mode='home';saveCoachMeta(introTeam,m);window.__intShowIntros();};
+ if(mv)mv.onclick=function(){var m=getCoachMeta(introTeam);m.mode='visitor';saveCoachMeta(introTeam,m);window.__intShowIntros();};
+ document.getElementById('intIntroNext').onclick=function(){introIdx=Math.min(introIdx+1,total);window.__intShowIntros();};
+ document.getElementById('intIntroReset').onclick=function(){introIdx=0;window.__intShowIntros();};
+ wireCoachEditors(window.__intShowIntros);
+};
+window.__intShowReads=function(){
+ var key='vdw_int_reads_'+APP; var reads=[]; try{reads=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}
+ var cats=['Pregame','Breaks / Quarters / Innings','Halftime','Postgame'];
+ var html='<div class="int-box"><h3>📣 Sponsor / Promo Reads</h3>'+
+ '<select id="intReadCat" style="font-size:16px">'+cats.map(function(c){return '<option>'+c+'</option>'}).join('')+'</select> '+
+ '<input id="intReadTitle" placeholder="Read title" style="font-size:16px"><br>'+
+ '<textarea id="intReadText" placeholder="Paste the read exactly as you will say it"></textarea>'+
+ '<button class="int-btn" id="intReadAdd">Add read</button>';
+ cats.forEach(function(c){ html+='<h3>'+c+'</h3>'; var inCat=reads.map(function(r,i){return{r:r,i:i}}).filter(function(x){return x.r.cat===c});
+   if(!inCat.length)html+='<p>No reads yet.</p>';
+   inCat.forEach(function(x){html+='<div class="int-read" data-i="'+x.i+'"><b>'+esc(x.r.title)+'</b><div class="int-read-body" style="display:none">'+esc(x.r.text)+'</div></div>';});
+ });
+ html+='<p>Tap a read to expand it in large type. Tap again to close.</p></div>';
+ showPane(html);
+ document.getElementById('intReadAdd').onclick=function(){
+   reads.push({cat:document.getElementById('intReadCat').value,title:document.getElementById('intReadTitle').value||'Read',text:document.getElementById('intReadText').value});
+   localStorage.setItem(key,JSON.stringify(reads)); window.__intShowReads();};
+ document.querySelectorAll('.int-read').forEach(function(el){el.onclick=function(){el.classList.toggle('open');var b=el.querySelector('.int-read-body');b.style.display=el.classList.contains('open')?'block':'none';};});
+};
+// intercept INTROS/READS nav clicks
+document.addEventListener('click',function(e){
+ var b=e.target.closest&&e.target.closest('[data-int-view]'); if(!b)return;
+ e.preventDefault(); e.stopPropagation();
+ if(b.dataset.intView==='intros')window.__intShowIntros(); else window.__intShowReads();
+},true);
+// (no duplicate import box: each app already has roster parse; update-check is wired into that parse flow)
+})();
 </script>
 </body>
 </html>
