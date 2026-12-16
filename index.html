@@ -1264,6 +1264,20 @@ console.log('🔧 Ready for game time!');
 .int-coach{position:sticky;bottom:0;background:#111;color:#fff;font-size:24px;font-weight:900;padding:14px}
 .int-new{background:#bbf7d0}.int-changed{background:#fef08a}.int-read{font-size:20px;padding:12px;border:1px solid #999;border-radius:8px;margin:6px 0;cursor:pointer}
 .int-read.open{font-size:30px;line-height:1.4;background:#fff;color:#000}
+.int-row{overflow-wrap:anywhere}
+.int-excluded{opacity:.45}
+.int-blank{letter-spacing:2px}
+.int-starter{font-size:14px;font-weight:900;background:#111;color:#facc15;border-radius:6px;padding:2px 8px;vertical-align:middle}
+.int-edit{border:2px dashed #111;border-radius:10px;padding:10px;margin:10px 0;background:rgba(255,255,255,.55);color:#111}
+.int-edit h4{margin:10px 0 6px;font-size:19px}
+.int-edit-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #999}
+.int-edit-row label{font-size:16px;font-weight:800;display:flex;gap:6px;align-items:center;min-height:44px}
+.int-edit-row input[type=checkbox]{width:24px;height:24px;flex:0 0 auto}
+.int-edit-role{font-size:16px;font-weight:900;min-width:118px}
+.int-edit-row input[type=text]{flex:1 1 190px;min-width:0;min-height:44px;font-size:17px;padding:6px 8px;box-sizing:border-box}
+.int-edit-row .int-coach-override{flex:2 1 240px}
+.int-mini{min-width:44px;min-height:44px;font-size:18px;font-weight:900;border-radius:8px;cursor:pointer}
+.int-mini:disabled{opacity:.35;cursor:default}
 </style>
 <script>
 (function(){
@@ -1400,13 +1414,151 @@ function wireCoachEditors(rerender){
    rerender();
  };
 }
+// ---- fnl editable coaches (Clayton Dec 16): coaches LAST + always visible ----
+// Canonical store is per team on the S.teams object: team.introCoaches[]
+// ({id,role:'head'|'assistant',name,include,override}), mirrored at
+// team.introEdits={version:1,coaches:[...]}; saveState() persists both with
+// the rest of S (localStorage + cloud save-all). Legacy coachMeta + team.coach
+// are read once as the seed and kept in sync as a fallback.
+var introEditMode=false;
+function fnlRawTeam(id){ try{return S.teams.find(function(x){return String(x.id)===String(id)});}catch(e){return null;} }
+function fnlCoachId(){return 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function fnlPersistCoaches(raw){
+ if(!raw)return;
+ raw.introEdits={version:1,coaches:raw.introCoaches};
+ var head=(raw.introCoaches||[]).find(function(c){return c.role==='head'});
+ if(head)raw.coach=head.name||'';
+ try{var meta=getCoachMeta(raw.id); meta.headCoach=head?head.name||'':'';
+   meta.assistants=(raw.introCoaches||[]).filter(function(c){return c.role!=='head'}).map(function(c){return c.name||''});
+   saveCoachMeta(raw.id,meta);}catch(e){}
+ try{if(typeof saveState==='function')saveState();}catch(e){console.warn('intros saveState failed',e);}
+}
+function fnlCoachList(raw,mapped){
+ if(!raw)return[{id:fnlCoachId(),role:'head',name:(mapped&&mapped.coach)||'',include:true,override:''}];
+ var changed=false,list=raw.introCoaches;
+ if(!Array.isArray(list)||!list.length){
+   var meta=getCoachMeta(raw.id);
+   list=(meta.assistants||[]).filter(function(a){return String(a).trim()}).map(function(a){
+     return{id:fnlCoachId(),role:'assistant',name:String(a).trim(),include:true,override:''};});
+   // Head coach seeded LAST, after any assistants.
+   list.push({id:fnlCoachId(),role:'head',name:String(meta.headCoach||raw.coach||(mapped&&mapped.coach)||'').trim(),include:true,override:''});
+   raw.introCoaches=list; changed=true;
+ } else {
+   var seenHead=false;
+   list.forEach(function(c){
+     if(!c.id){c.id=fnlCoachId();changed=true;}
+     if(c.role==='head'&&seenHead){c.role='assistant';changed=true;}
+     if(c.role==='head')seenHead=true;
+     if(c.role!=='head'&&c.role!=='assistant'){c.role='assistant';changed=true;}
+     if(typeof c.name!=='string'){c.name=String(c.name||'');changed=true;}
+     if(c.include===undefined){c.include=true;changed=true;}
+     if(typeof c.override!=='string'){c.override=String(c.override||'');changed=true;}
+   });
+   if(!seenHead){list.push({id:fnlCoachId(),role:'head',name:String(raw.coach||'').trim(),include:true,override:''});changed=true;}
+ }
+ if(changed)fnlPersistCoaches(raw);
+ return raw.introCoaches;
+}
+function fnlCoachEntries(mapped,sideLabel){
+ var raw=fnlRawTeam(mapped.id),list=fnlCoachList(raw,mapped);
+ return list.map(function(c){
+   var label=c.role==='head'?'Head Coach':'Assistant Coach';
+   var html;
+   if(String(c.override||'').trim()) html=esc(String(c.override).trim());
+   else if(String(c.name||'').trim()) html=label+': '+esc(String(c.name).trim());
+   else html=label+': <span class="int-blank">____________________</span> <span class="int-pron">(blank — tap EDIT INTROS to add the name)</span>';
+   if(c.include===false)html+=' <span class="int-pron">(not included — skipped in the sequence)</span>';
+   return{section:sideLabel+' Coaches — '+mapped.name,coach:true,excluded:c.include===false,html:html};
+ });
+}
+function fnlCoachEditorHtml(mapped,sideLabel){
+ var raw=fnlRawTeam(mapped.id),list=fnlCoachList(raw,mapped);
+ var rows=list.map(function(c,i){
+   var isHead=c.role==='head';
+   return '<div class="int-edit-row" data-team="'+esc(mapped.id)+'" data-id="'+esc(c.id)+'" data-role="'+esc(c.role)+'">'+
+   '<label><input type="checkbox" class="int-coach-include"'+(c.include===false?'':' checked')+'> Include</label>'+
+   '<span class="int-edit-role">'+(isHead?'Head Coach':'Assistant')+'</span>'+
+   '<input type="text" class="int-coach-name" value="'+esc(c.name||'')+'" placeholder="'+(isHead?'Head coach name':'Assistant coach name')+'" aria-label="'+(isHead?'Head':'Assistant')+' coach name, '+esc(mapped.name)+'">'+
+   '<input type="text" class="int-coach-override" value="'+esc(c.override||'')+'" placeholder="Override line (optional) — read exactly as written" aria-label="Override line, '+esc(mapped.name)+'">'+
+   '<button type="button" class="int-mini int-coach-up" data-team="'+esc(mapped.id)+'" data-id="'+esc(c.id)+'"'+(i===0?' disabled':'')+' aria-label="Move up">↑</button>'+
+   '<button type="button" class="int-mini int-coach-down" data-team="'+esc(mapped.id)+'" data-id="'+esc(c.id)+'"'+(i===list.length-1?' disabled':'')+' aria-label="Move down">↓</button>'+
+   (isHead?'<span class="int-pron">uncheck to skip</span>':'<button type="button" class="int-mini int-coach-remove" data-team="'+esc(mapped.id)+'" data-id="'+esc(c.id)+'" aria-label="Remove assistant">✕</button>')+
+   '</div>';
+ }).join('');
+ return '<h4>'+esc(sideLabel)+' — '+esc(mapped.name)+' coaches</h4>'+rows+
+ '<button type="button" class="int-btn int-coach-add" data-team="'+esc(mapped.id)+'">+ Add assistant coach</button>';
+}
+function fnlCollectEditors(){
+ var byTeam={};
+ document.querySelectorAll('.int-edit-row').forEach(function(row){
+   var tid=row.dataset.team;
+   (byTeam[tid]=byTeam[tid]||[]).push({
+     id:row.dataset.id,role:row.dataset.role==='head'?'head':'assistant',
+     name:row.querySelector('.int-coach-name').value,
+     override:row.querySelector('.int-coach-override').value,
+     include:row.querySelector('.int-coach-include').checked});
+ });
+ Object.keys(byTeam).forEach(function(tid){
+   var raw=fnlRawTeam(tid); if(!raw)return;
+   raw.introCoaches=byTeam[tid]; fnlPersistCoaches(raw);
+ });
+ return Object.keys(byTeam).length>0;
+}
+function fnlMutateCoaches(teamId,fn){
+ fnlCollectEditors();
+ var raw=fnlRawTeam(teamId); if(!raw)return null;
+ var mapped={id:raw.id,name:raw.name,coach:raw.coach||''};
+ var list=fnlCoachList(raw,mapped);
+ var out=fn(list);
+ raw.introCoaches=list; fnlPersistCoaches(raw);
+ return out;
+}
+function wireFnlIntroEditors(rerender){
+ var toggle=document.getElementById('intEditToggle');
+ if(toggle)toggle.onclick=function(){ if(introEditMode)fnlCollectEditors(); introEditMode=!introEditMode; rerender(); };
+ var save=document.getElementById('intSaveIntros');
+ if(save)save.onclick=function(){ fnlCollectEditors(); introEditMode=false; rerender(); };
+ document.querySelectorAll('.int-coach-name,.int-coach-override').forEach(function(inp){
+   inp.addEventListener('input',function(){fnlCollectEditors();}); // auto-save, no re-render (keeps focus)
+ });
+ document.querySelectorAll('.int-coach-include').forEach(function(cb){
+   cb.addEventListener('change',function(){fnlCollectEditors();rerender();});
+ });
+ document.querySelectorAll('.int-coach-add').forEach(function(btn){
+   btn.onclick=function(){
+     var added=fnlMutateCoaches(btn.dataset.team,function(list){
+       var c={id:fnlCoachId(),role:'assistant',name:'',include:true,override:''};
+       var hi=list.findIndex(function(x){return x.role==='head'});
+       if(hi>=0)list.splice(hi,0,c); else list.push(c); // keep head coach last by default
+       return c;});
+     rerender();
+     if(added){var el=document.querySelector('.int-edit-row[data-id="'+added.id+'"] .int-coach-name'); if(el)el.focus();}
+   };
+ });
+ document.querySelectorAll('.int-coach-remove').forEach(function(btn){
+   btn.onclick=function(){
+     fnlMutateCoaches(btn.dataset.team,function(list){
+       var i=list.findIndex(function(x){return x.id===btn.dataset.id});
+       if(i>=0&&list[i].role!=='head')list.splice(i,1);});
+     rerender();};
+ });
+ [['.int-coach-up',-1],['.int-coach-down',1]].forEach(function(pair){
+   document.querySelectorAll(pair[0]).forEach(function(btn){
+     btn.onclick=function(){
+       fnlMutateCoaches(btn.dataset.team,function(list){
+         var i=list.findIndex(function(x){return x.id===btn.dataset.id}),j=i+pair[1];
+         if(i>=0&&j>=0&&j<list.length){var t=list[i];list[i]=list[j];list[j]=t;}});
+       rerender();};
+   });
+ });
+}
 var introAway=null,introHome=null;
 
 var introIdx=0,introTeam=null;
 window.__intShowIntros=function(){
  var ts=teams();
  if(!ts.length){showPane('<p>No teams yet. Add a team on ROSTERS first.</p>');return;}
- var entries=[],controls='',editors='',note='';
+ var entries=[],controls='',editors='',note='',preRows='',hideSaveCoaches=false;
  if(APP==='gdl'){
    if(!introTeam)introTeam=ts[0].id;
    var t=ts.find(function(x){return String(x.id)===String(introTeam)})||ts[0]; introTeam=t.id;
@@ -1469,37 +1621,61 @@ window.__intShowIntros=function(){
      '<label>Home: <select id="intHomeTeam" style="font-size:18px">'+teamOpts(homeT.id)+'</select></label> ';
    note='Order: 1 Away reserves (#+name), 2 Away starters (position, #+name — pitcher and catcher included), 3 Home reserves, 4 Home starters. Coaches follow each team. Starters come from the GAMEDAY lineup; set it there for exact batting order.';
    editors=coachEditorHtml(awayT,'Away — '+awayT.name)+coachEditorHtml(homeT,'Home — '+homeT.name);
- } else { /* fnl minimal */
+ } else { /* fnl: coaches only, away then home, coaches LAST + always visible */
    var awayId='',homeId='';
    try{ if(S){awayId=S.awayId||'';homeId=S.homeId||'';} }catch(e){}
    var awayT2=ts.find(function(x){return String(x.id)===String(awayId)})||ts[0];
    var homeT2=ts.find(function(x){return String(x.id)===String(homeId)})||ts[1]||ts[0];
-   entries=coachEntries(awayT2,'Away').concat(coachEntries(homeT2,'Home'));
-   note='Football lineups are not usually read — INTROS here is coaches only (away, then home). Player lists are available below if you need them, not forced into the sequence.';
+   var sameTeam=String(awayT2.id)===String(homeT2.id);
+   // Blank head coaches still get a visible placeholder row (fnlCoachEntries).
+   entries=fnlCoachEntries(awayT2,'Away');
+   if(!sameTeam)entries=entries.concat(fnlCoachEntries(homeT2,'Home'));
+   note='Football lineups are not usually read — INTROS here is coaches only, away coaches first, then home coaches, with the head coach last for each team. '+
+     'Tap EDIT INTROS to edit names, add or remove assistants, uncheck anyone you are not announcing, reorder with ↑ ↓, or set an override line to read exactly as written. '+
+     'Edits save automatically per team. Player lists above the coach sequence are reference only, not part of the sequence. '+
+     'Starters source: players marked Starter in the Bench/Starter selector on ROSTERS are badged STARTER in those lists.';
+   if(sameTeam)note+=' Away and home are set to the same team, so its coaches are shown once — set distinct away/home teams on ROSTERS.';
+   if(entries.length&&entries.every(function(e){return e.excluded;}))
+     note+=' Every coach is currently unchecked in EDIT INTROS, so there is nothing in the Next sequence — the rows below stay visible so you can re-check them.';
+   controls='<button type="button" class="int-btn'+(introEditMode?' int-toggle-on':'')+'" id="intEditToggle">'+(introEditMode?'DONE EDITING ✓':'✏️ EDIT INTROS')+'</button> ';
    function playerList(team,label){
-     if(!team.players.length)return '';
-     return '<details style="margin-top:8px"><summary style="font-weight:800;cursor:pointer">'+esc(label)+' players — '+esc(team.name)+' (optional)</summary>'+
-       team.players.map(function(p){return '<div class="int-row">'+numNameHtml(p)+(p.pos?' — '+esc(fmtPos(p.pos)):'')+'</div>';}).join('')+'</details>';
+     var body=team.players.length
+       ? team.players.map(function(p){return '<div class="int-row">'+numNameHtml(p)+(p.pos?' — '+esc(fmtPos(p.pos)):'')+(p.starter?' <span class="int-starter">STARTER</span>':'')+'</div>';}).join('')
+       : '<p>No players on this roster yet.</p>';
+     return '<details style="margin-top:8px"><summary style="font-weight:800;cursor:pointer">'+esc(label)+' players — '+esc(team.name)+' (reference only)</summary>'+
+       '<p style="margin:6px 0">Starters source: players marked <b>Starter</b> in the Bench/Starter selector on ROSTERS are badged STARTER here. This list is not read in the coaches-only sequence.</p>'+body+'</details>';
    }
-   editors=coachEditorHtml(awayT2,'Away — '+awayT2.name)+coachEditorHtml(homeT2,'Home — '+homeT2.name)+
-     playerList(awayT2,'Away')+playerList(homeT2,'Home');
-   if(!entries.length) note+=' No coaches entered yet — add head/assistant coaches below if you have them.';
+   // Editor + player reference go ABOVE the sequence so coaches stay last.
+   if(introEditMode){
+     preRows+='<div class="int-edit"><h3 style="margin:0">✏️ Edit intros — coaches</h3>'+
+       '<p style="margin:6px 0">Changes auto-save per team as you type. Unchecked coaches stay listed here but are skipped by Next. '+
+       'An override line replaces the default “Head/Assistant Coach: name” line and is read exactly as written. The head coach cannot be removed — uncheck to skip.</p>'+
+       fnlCoachEditorHtml(awayT2,'Away')+(sameTeam?'':fnlCoachEditorHtml(homeT2,'Home'))+
+       '<button type="button" class="int-btn" id="intSaveIntros">Save &amp; preview sequence</button></div>';
+   }
+   preRows+=playerList(awayT2,'Away')+(sameTeam?'':playerList(homeT2,'Home'));
+   editors=''; hideSaveCoaches=true;
  }
- var total=entries.length;
+ // Excluded rows stay visible (greyed) but are skipped by Next; total counts
+ // only included entries. Non-fnl entries have no excluded flag.
+ var seq=0;
+ entries.forEach(function(e){e.seqIndex=e.excluded?-1:seq++;});
+ var total=seq;
  if(introIdx>total)introIdx=total;
  var lastSection='',rows='';
- entries.forEach(function(e,i){
+ entries.forEach(function(e){
    if(e.section!==lastSection){rows+='<h3 style="margin:14px 0 4px">'+esc(e.section)+'</h3>';lastSection=e.section;}
-   rows+='<div class="int-row '+(i===introIdx?'int-next':'')+'">'+(i===introIdx?'▶ NEXT: ':'')+e.html+'</div>';
+   var isNext=e.seqIndex===introIdx&&introIdx<total;
+   rows+='<div class="int-row '+(isNext?'int-next':'')+(e.excluded?' int-excluded':'')+(e.coach?' int-coachrow':'')+'">'+(isNext?'▶ NEXT: ':'')+e.html+'</div>';
  });
  if(!entries.length)rows='<p>Nothing to announce yet.</p>';
- var next=entries[introIdx];
+ var next=entries.find(function(e){return e.seqIndex===introIdx;});
  var pinned=next&&next.coach?('▶ NEXT: '+next.html.replace(/<[^>]+>/g,'')):'';
  var done=introIdx>=total;
  showPane('<div class="int-box"><h3>🎙️ Intros</h3>'+controls+
  '<button class="int-btn" id="intIntroNext">'+(done?'Done ✓':'Next ▶')+'</button><button class="int-btn" id="intIntroReset">Start over</button>'+
- '<p style="margin:6px 0">'+esc(note)+'</p>'+rows+editors+
- '<button class="int-btn" id="intSaveCoaches">Save coaches</button>'+
+ '<p style="margin:6px 0">'+esc(note)+'</p>'+preRows+rows+editors+
+ (hideSaveCoaches?'':'<button class="int-btn" id="intSaveCoaches">Save coaches</button>')+
  (pinned?'<div class="int-coach int-next">'+esc(pinned)+'</div>':'')+'</div>');
  var teamSel=document.getElementById('intIntroTeam');
  if(teamSel)teamSel.onchange=function(){introTeam=this.value;introIdx=0;window.__intShowIntros();};
@@ -1513,6 +1689,7 @@ window.__intShowIntros=function(){
  document.getElementById('intIntroNext').onclick=function(){introIdx=Math.min(introIdx+1,total);window.__intShowIntros();};
  document.getElementById('intIntroReset').onclick=function(){introIdx=0;window.__intShowIntros();};
  wireCoachEditors(window.__intShowIntros);
+ if(APP==='fnl')wireFnlIntroEditors(window.__intShowIntros);
 };
 window.__intShowReads=function(){
  var key='vdw_int_reads_'+APP; var reads=[]; try{reads=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}
