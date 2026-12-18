@@ -159,11 +159,11 @@
         .c7-time{font-size:2.1rem;font-weight:900;font-variant-numeric:tabular-nums;min-width:105px;text-align:center;line-height:1}
         .seven-table{width:100%;border-collapse:collapse}
         .seven-table th{font-size:.7rem;text-transform:uppercase;letter-spacing:.4px;opacity:.6;text-align:left;padding:4px 8px;border-bottom:2px solid var(--border);position:sticky;top:0;background:var(--bg)}
-        .seven-table td{padding:8px 8px;border-bottom:1px solid rgba(0,0,0,.07);vertical-align:middle}
-        .seven-num{font-size:1.45rem;font-weight:900;width:56px;text-align:center}
-        .seven-name{font-size:1.3rem;font-weight:800;white-space:nowrap}
-        .seven-pron{font-style:italic;font-size:1rem;font-weight:400}
-        .seven-school,.seven-pos,.seven-notes{font-size:1rem;font-weight:400;font-style:normal}
+        .seven-table td{padding:var(--seven-pad,8px) 8px;border-bottom:1px solid rgba(0,0,0,.07);vertical-align:middle}
+        .seven-num{font-size:calc(var(--seven-fs,1.3rem)*1.12);font-weight:900;width:56px;text-align:center}
+        .seven-name{font-size:var(--seven-fs,1.3rem);font-weight:800;white-space:nowrap}
+        .seven-pron{font-style:italic;font-size:calc(var(--seven-fs,1.3rem)*.77);font-weight:400}
+        .seven-school,.seven-pos,.seven-notes{font-size:calc(var(--seven-fs,1.3rem)*.77);font-weight:400;font-style:normal}
         .st-toggle,.pin-btn{background:rgba(255,255,255,.5);border:1px solid var(--border);border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:.5rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .2s}
         .st-toggle:hover,.pin-btn:hover{transform:scale(1.1)}
         .st-toggle.active{background:var(--accent);color:#000;border-color:var(--accent)}
@@ -855,6 +855,25 @@ function toggleC7() { if (!S.c7.run && S.c7.rem <= 0) { toast('⏳ Clock at zero
 function c7Adjust(delta) { fnlClockFreeze(S.c7); S.c7.rem = Math.max(0, Math.min(99 * 60 + 59, S.c7.rem + delta)); updateC7Display(); saveState(); }
 function c7Reset() { S.c7.run = false; S.c7.rem = S.c7.dur || 900; updateC7Display(); saveState(); toast('⏱️ 7v7 clock reset to ' + Math.floor((S.c7.dur || 900) / 60) + ':00'); }
 function c7SetMinutes() { var el = document.getElementById('c7Mins'); var mins = el ? (parseInt(el.value, 10) || 15) : 15; mins = Math.max(1, Math.min(99, mins)); S.c7.dur = mins * 60; S.c7.rem = S.c7.dur; S.c7.run = false; if (el) el.value = String(mins); updateC7Display(); saveState(); toast('⏱️ 7v7 clock set to ' + mins + ':00'); }
+
+function fit7v7Rosters() {
+    document.querySelectorAll('.team-card').forEach(function(card) {
+        var body = card.querySelector('.player-list-body');
+        var tbl = card.querySelector('.seven-table');
+        if (!body || !tbl) return;
+        body.style.overflowY = 'hidden';
+        var fs = 1.3;
+        card.style.setProperty('--seven-fs', fs + 'rem');
+        card.style.setProperty('--seven-pad', '8px');
+        while ((tbl.scrollHeight > body.clientHeight || tbl.scrollWidth > body.clientWidth) && fs > 0.62) {
+            fs -= 0.04;
+            card.style.setProperty('--seven-fs', fs + 'rem');
+            card.style.setProperty('--seven-pad', Math.max(2, fs * 6) + 'px');
+        }
+    });
+}
+window.addEventListener('resize', function() { if (S.md7 === '7v7') fit7v7Rosters(); });
+
 function renderGame7v7() {
     var html = '';
     html += '<div class="c7-bar">';
@@ -888,6 +907,7 @@ function renderGame7v7() {
     document.getElementById('main').innerHTML = html;
     applyColors();
     adjustTeamCardHeights();
+    fit7v7Rosters();
     updateScorebugVisibility();
 }
 
